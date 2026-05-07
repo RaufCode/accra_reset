@@ -1,0 +1,4 @@
+<template>
+    <NewsHeader />
+    <PublicationCards />
+</template>
