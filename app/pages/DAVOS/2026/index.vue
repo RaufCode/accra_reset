@@ -1,0 +1,4 @@
+<template>
+    <HomeHero />
+    <Principals />
+</template>
