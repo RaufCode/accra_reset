@@ -1,0 +1,90 @@
+name: Deploy to Linode
+
+on:
+  push:
+    branches:
+      - nuxt-page
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Nuxt application
+        run: pnpm run build
+        env:
+          NODE_ENV: production
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.LINODE_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H 212.71.247.32 >> ~/.ssh/known_hosts
+
+      - name: Deploy to Linode
+        run: |
+          # Create deployment directory
+          ssh root@212.71.247.32 "mkdir -p /var/www/accrareset"
+          
+          # Upload .output directory
+          scp -r .output root@212.71.247.32:/var/www/accrareset/
+          
+          # Upload ecosystem config
+          scp ecosystem.config.cjs root@212.71.247.32:/var/www/accrareset/
+
+      - name: Restart app on server
+        run: |
+          ssh root@212.71.247.32 << 'ENDSSH'
+          # Load nvm if exists
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+          
+          cd /var/www/accrareset
+          
+          # Install PM2 globally if not installed
+          if ! command -v pm2 &> /dev/null; then
+            npm install -g pm2
+          fi
+          
+          # Restart or start the app
+          if pm2 list | grep -q "accrareset"; then
+            pm2 restart accrareset
+          else
+            pm2 start ecosystem.config.cjs
+          fi
+          
+          # Save PM2 process list
+          pm2 save
+          
+          # Setup PM2 to start on system reboot
+          pm2 startup systemd -u root --hp /root || true
+          ENDSSH
+
+      - name: Deployment status
+        run: |
+          echo "Deployment completed successfully!"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit: ${{ github.sha }}"
+
+      - name: Cleanup
+        if: always()
+        run: rm -f ~/.ssh/id_rsa
