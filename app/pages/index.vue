@@ -1,0 +1,3 @@
+<template>
+  <HomeExperience />
+</template>
